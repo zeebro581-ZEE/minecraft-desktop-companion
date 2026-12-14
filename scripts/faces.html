@@ -1,0 +1,96 @@
+<!doctype html>
+<!-- Offscreen page used by scripts/export-faces.mjs. Not part of the app. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Face export</title>
+  </head>
+  <body>
+    <script type="module">
+      import * as THREE from 'three';
+      import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+      import { PixelFace } from '/src/bee/face/PixelFace.js';
+      import { EXPRESSION_NAMES, cloneExpression } from '/src/bee/face/expressions.js';
+
+      // The face tile in the bee's texture atlas, and which way up it sits there.
+      const FACE = { x: 10, y: 47, size: 7 };
+
+      /** Cut the face out of the atlas at `scale`, turning it upright and keeping hard pixel edges. */
+      function tile(source, scale, pad = 0) {
+        const side = FACE.size * scale + pad * 2;
+        const canvas = new OffscreenCanvas(side, side);
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = false;
+        // The model's UVs run bottom-up, so the face sits upside down in the atlas.
+        ctx.translate(pad, side - pad);
+        ctx.scale(1, -1);
+        ctx.drawImage(
+          source, FACE.x, FACE.y, FACE.size, FACE.size,
+          0, 0, FACE.size * scale, FACE.size * scale,
+        );
+        return canvas;
+      }
+
+      const toPng = async (canvas) => {
+        const blob = await canvas.convertToBlob({ type: 'image/png' });
+        const buffer = await blob.arrayBuffer();
+        let binary = '';
+        for (const byte of new Uint8Array(buffer)) binary += String.fromCharCode(byte);
+        return btoa(binary);
+      };
+
+      window.exportFaces = async (scale = 32) => {
+        const gltf = await new GLTFLoader().loadAsync('/assets/models/bee.glb');
+        let material = null;
+        gltf.scene.traverse((o) => {
+          if (!material && o.isMesh && o.material?.map) material = o.material;
+        });
+        if (!material) throw new Error('No textured mesh in bee.glb');
+
+        const face = new PixelFace(material);
+        const files = [];
+        const sheet = new OffscreenCanvas(0, 0);
+
+        for (const name of EXPRESSION_NAMES) {
+          // PixelFace skips redundant repaints; clear its cache so every expression is drawn.
+          face.key = '';
+          face.apply({ current: cloneExpression(name), blinkFactor: 1 });
+          files.push({
+            name,
+            big: await toPng(tile(face.canvas, scale)),
+            small: await toPng(tile(face.canvas, 1)),
+          });
+        }
+
+        // A labelled contact sheet, five across, so every expression can be found at a glance.
+        const cols = 5;
+        const rows = Math.ceil(EXPRESSION_NAMES.length / cols);
+        const cell = FACE.size * scale;
+        const gap = Math.round(scale / 2);
+        const label = Math.max(12, Math.round(scale * 0.55));
+        const lane = cell + gap + label;
+        sheet.width = cols * cell + (cols + 1) * gap;
+        sheet.height = rows * lane + gap;
+        const sctx = sheet.getContext('2d');
+        sctx.imageSmoothingEnabled = false;
+        // Mid grey so the names stay readable whether the sheet is viewed on white or black.
+        sctx.fillStyle = '#8a8a8a';
+        sctx.font = `${label}px "Segoe UI", system-ui, sans-serif`;
+        sctx.textAlign = 'center';
+        sctx.textBaseline = 'top';
+        for (const [i, name] of EXPRESSION_NAMES.entries()) {
+          face.key = '';
+          face.apply({ current: cloneExpression(name), blinkFactor: 1 });
+          const x = gap + (i % cols) * (cell + gap);
+          const y = gap + Math.floor(i / cols) * lane;
+          sctx.drawImage(tile(face.canvas, scale), x, y);
+          sctx.fillText(name, x + cell / 2, y + cell + Math.round(gap / 3));
+        }
+
+        return { files, sheet: await toPng(sheet), names: EXPRESSION_NAMES };
+      };
+
+      window.exportReady = true;
+    </script>
+  </body>
+</html>
