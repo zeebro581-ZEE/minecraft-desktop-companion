@@ -1,7 +1,7 @@
 {
-  "name": "minecraft_pet_v2",
+  "name": "minecraft-desktop-companion",
   "version": "0.2.0",
-  "description": "A Minecraft bee desktop companion that flies around your screen. Runs on Windows and macOS.",
+  "description": "An AI-powered Minecraft desktop pet for Windows featuring an Axolotl and a Bee, clipboard summarization, thinking animations, focus mode, customization, and global keyboard shortcuts. Ported and enhanced from macOS by Zeeshan Ahamad.",
   "type": "module",
   "private": true,
   "license": "MIT",
@@ -17,7 +17,12 @@
     "electron",
     "desktop-pet",
     "minecraft",
-    "bee"
+    "bee",
+    "axolotl",
+    "windows",
+    "ai",
+    "ollama",
+    "productivity"
   ],
   "dependencies": {
     "three": "^0.186.1"
@@ -29,5 +34,6 @@
   "allowScripts": {
     "electron@39.8.10": true,
     "esbuild@0.25.12": true
-  }
+  },
+  "author": "Zeeshan Ahamad"
 }
