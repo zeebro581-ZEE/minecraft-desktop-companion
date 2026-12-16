@@ -84,20 +84,27 @@
         top: 0;
         bottom: 0;
         left: 0;
-        width: 300%;
+        width: 200%;
         background: linear-gradient(
           90deg,
           #ff3b8d, #c558ff, #7a68ff, #35c0ff, #4bdc9a, #ffc93f, #ff7a45,
           #ff3b8d, #c558ff, #7a68ff, #35c0ff, #4bdc9a, #ffc93f, #ff7a45, #ff3b8d
         );
+        background-size: 100% 100%;
         opacity: 0.46;
-        animation: drift 22s linear infinite;
+        /*
+          Stepped rather than smooth, and that is the point. The colour creeps across at about a
+          hundred pixels a second, so redrawing it sixty times a second spends a third of a core
+          to move it under two pixels a frame. Ten steps a second is indistinguishable here and
+          costs a sixth as much.
+        */
+        animation: drift 24s steps(240, end) infinite;
         will-change: transform;
       }
 
       @keyframes drift {
         from { transform: translate3d(0, 0, 0); }
-        to { transform: translate3d(-33.3333%, 0, 0); }
+        to { transform: translate3d(-50%, 0, 0); }
       }
       /* No opacity animation here: changing it forces the masked layer to be rebuilt each
          frame, which is most of what this effect costs. */
