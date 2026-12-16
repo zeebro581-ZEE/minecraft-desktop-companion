@@ -635,6 +635,10 @@ app.whenReady().then(() => {
   if (quitting) return;
   app.dock?.hide();
   createWindow();
+  // Re-assert it on every start, rather than only when the checkbox is clicked. The registration
+  // holds an absolute path, so moving the pet to another folder would otherwise leave Windows
+  // launching the folder it used to live in, and the setting would still read as on.
+  setOpenAtLogin(settings.openAtLogin);
   registerShortcuts();
   buildTray();
   setInterval(pollIdle, IDLE_POLL_MS);
