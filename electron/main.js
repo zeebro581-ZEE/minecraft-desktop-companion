@@ -29,6 +29,11 @@ const SHOW_SHORTCUTS = IS_MAC
   : ['Control+Shift+P', 'Control+Alt+P', 'Control+Shift+9'];
 let registeredShortcut = null;
 
+// Electron names this folder after the app, so renaming the project would quietly start the pet
+// on a fresh set of defaults and leave the real settings, and the saved API key, orphaned in the
+// old one. Pin it to the name the pet was first released under.
+app.setPath('userData', path.join(app.getPath('appData'), 'minecraft_pet_v2'));
+
 const settings = loadSettings();
 let win = null;
 let tray = null;
@@ -89,10 +94,12 @@ function createWindow() {
     roundedCorners: false,
     show: false,
     webPreferences: {
+      // The pet reports where it is from its animation frames; Chromium would otherwise throttle
+      // those to a crawl whenever the window is covered, and the pet would stop responding.
+      backgroundThrottling: false,
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       sandbox: true,
-      backgroundThrottling: false,
     },
   });
   // 'screen-saver' keeps the pet above the taskbar and other topmost windows on Windows;
@@ -228,7 +235,10 @@ function openKeySetup() {
     maximizable: false,
     title: 'Minecraft Mob — Claude API key',
     autoHideMenuBar: true,
-    webPreferences: { preload: path.join(__dirname, 'setup-preload.cjs'), contextIsolation: true, sandbox: true },
+    webPreferences: {
+      // The pet reports where it is from its animation frames; Chromium would otherwise throttle
+      // those to a crawl whenever the window is covered, and the pet would stop responding.
+      preload: path.join(__dirname, 'setup-preload.cjs'), contextIsolation: true, sandbox: true },
   });
   setupWin.loadFile(path.join(__dirname, 'setup.html'));
   setupWin.on('closed', () => (setupWin = null));
@@ -252,6 +262,7 @@ function hidePet() {
 
 /** Click-through while the cursor is away from the pet, solid while it is on it. */
 function setClickThrough(on) {
+  clickThrough = on;
   // `forward` lets the page keep seeing mouse moves through a click-through window on macOS.
   // On Windows that forwarding never reaches the page, so there the main process tracks the
   // cursor itself (see trackCursor) and tells the page where it is.
@@ -259,16 +270,57 @@ function setClickThrough(on) {
   else win?.setIgnoreMouseEvents(on, { forward: true });
 }
 
-const CURSOR_POLL_MS = 16;
-let lastCursor = '';
+const CURSOR_POLL_MS = 8;
+/**
+ * Grace around the pet: the window starts taking clicks a little before the cursor reaches the
+ * pet and keeps taking them a little after it leaves, so a click thrown the moment you arrive is
+ * not lost. Kept narrow, because inside it a click meant for the window behind is swallowed.
+ */
+const GRAB_MARGIN_PX = 20;
+const RELEASE_MARGIN_PX = 44;
+/** If the page stops reporting for this long, assume it is wedged and let every click through. */
+const RECT_STALE_MS = 2000;
 
-/** Windows only: feed the page the cursor position so it can tell when the mouse is on the pet. */
+let lastCursor = '';
+let petRect = null;
+let petRectAt = 0;
+let pageWantsEveryClick = false;
+let clickThrough = true;
+
+function withinPet(x, y, margin) {
+  return (
+    x >= petRect.x1 - margin && x <= petRect.x2 + margin &&
+    y >= petRect.y1 - margin && y <= petRect.y2 + margin
+  );
+}
+
+/** Is the cursor on the pet, judged here rather than by asking the page? */
+function cursorOnPet(local) {
+  if (!local || !petRect) return false;
+  if (Date.now() - petRectAt > RECT_STALE_MS) return false;
+  return withinPet(local.x, local.y, clickThrough ? GRAB_MARGIN_PX : RELEASE_MARGIN_PX);
+}
+
+/**
+ * Windows only: the main process both feeds the page the cursor position and decides, from the
+ * pet's last reported box, whether the window should take clicks.
+ *
+ * Asking the page instead costs a round trip through its animation frame — measured at 12ms
+ * typically and 33ms at worst on this machine — and during that gap the pet looks grabbable
+ * while every click falls through to whatever is behind it. Deciding here closes the gap, and
+ * means a page that stalls can neither swallow the desktop's clicks nor refuse its own.
+ */
 function trackCursor() {
   if (!win || win.isDestroyed() || !win.isVisible()) return;
   const { x, y } = screen.getCursorScreenPoint();
   const b = win.getBounds();
   const inside = x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height;
   const point = inside ? { x: x - b.x, y: y - b.y } : null;
+
+  const stale = Date.now() - petRectAt > RECT_STALE_MS;
+  const solid = !stale && (pageWantsEveryClick || cursorOnPet(point));
+  if (solid === clickThrough) setClickThrough(!solid);
+
   const key = point ? `${point.x},${point.y}` : '';
   if (key === lastCursor) return;
   lastCursor = key;
@@ -456,7 +508,18 @@ ipcMain.on('ai:save-key', (_e, key) => {
 });
 ipcMain.on('ai:cancel-setup', () => setupWin?.close());
 ipcMain.on('settings:set', (_e, patch) => applySettings(patch));
-ipcMain.on('pointer:over', (_e, over) => setClickThrough(!over));
+// macOS forwards mouse moves through a click-through window, so the page can decide there.
+// On Windows trackCursor decides instead, from the box the page reports below.
+ipcMain.on('pointer:over', (_e, over) => {
+  if (!IS_WIN) setClickThrough(!over);
+});
+ipcMain.on('pet:rect', (_e, rect) => {
+  petRect = rect;
+  petRectAt = Date.now();
+});
+ipcMain.on('pointer:capture', (_e, on) => {
+  pageWantsEveryClick = on;
+});
 ipcMain.on('window:expand', (_e, on) => {
   if (!RESIZES_WITH_STATE || on === expanded) return;
   expanded = on;
@@ -494,3 +557,4 @@ app.on('before-quit', () => {
 });
 // Launching a second copy is how you ask for the pet back.
 app.on('second-instance', () => showPet());
+

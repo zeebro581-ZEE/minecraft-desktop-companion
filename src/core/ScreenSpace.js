@@ -41,6 +41,16 @@ export class ScreenSpace {
     return (0.5 - py / this.stage.height) * 2 * this.halfHeight;
   }
 
+  /** Inverse of toWorldX. */
+  toPixelX(worldX) {
+    return worldX * this.pixelsPerUnit + this.stage.width / 2;
+  }
+
+  /** Inverse of heightAboveFloor: the pixel row a given height above the floor sits on. */
+  toPixelY(height, floorY) {
+    return this.stage.height / 2 - (height + floorY) * this.pixelsPerUnit;
+  }
+
   /** Floor height such that the pet's nearest (perspective-lowest) point sits just above the window bottom. */
   floorY(scale) {
     const D = this.stage.camera.position.z;
