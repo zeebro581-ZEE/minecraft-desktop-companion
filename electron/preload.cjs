@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('mobHost', {
   // Windows only: the cursor position in window coordinates, or null when it is outside.
   onCursor: (fn) => ipcRenderer.on('cursor', (_e, p) => fn(p)),
   setPointerOver: (over) => ipcRenderer.send('pointer:over', over),
+  setPetRect: (rect) => ipcRenderer.send('pet:rect', rect),
+  setPointerCapture: (on) => ipcRenderer.send('pointer:capture', on),
   setExpanded: (on) => ipcRenderer.send('window:expand', on),
   reportState: (name) => ipcRenderer.send('state', name),
   hidePet: () => ipcRenderer.send('pet:hide'),

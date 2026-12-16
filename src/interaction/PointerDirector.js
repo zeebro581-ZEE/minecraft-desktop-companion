@@ -7,6 +7,8 @@ const PET_WINDOW = 3;
 const GAZE_DEPTH = 4;
 const VELOCITY_WINDOW_MS = 80;
 const MAX_THROW = 14;
+/** How often the pet's box is repeated to the main process when it has not moved. */
+const RECT_HEARTBEAT_MS = 500;
 /** Release speed (world units/s, scale-relative) below which the pet just stays where you left it. */
 const THROW_SPEED = 3.5;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -23,6 +25,9 @@ export class PointerDirector {
     this.airborne = false;
     this.press = null;
     this.drag = null;
+    this.capture = false;
+    this.rectKey = '';
+    this.rectSentAt = -Infinity;
     this.pets = [];
     this.attention = new THREE.Vector3();
 
@@ -37,6 +42,11 @@ export class PointerDirector {
       if (!e.relatedTarget && !this.drag) this.pointer = null;
     });
     window.addEventListener('blur', () => this.#up());
+    // The release can land outside the window, or be swallowed as the window flips back to
+    // click-through. Without these a drag would never end, and the window would stay solid.
+    window.addEventListener('pointerup', () => this.#up());
+    window.addEventListener('pointercancel', () => this.#up());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.#up(); });
 
     // Windows: a click-through window never sees mouse moves, so the main process reports the
     // cursor instead. The two sources agree, so it is safe to have both running.
@@ -101,11 +111,14 @@ export class PointerDirector {
       if (!menu.contains(e.target)) menu.close();
       return;
     }
+    // Judge the press against the pointer's position right now. `over` is only refreshed once a
+    // frame, so a click that arrives in the same breath as the pointer would be thrown away.
+    const onPet = this.over || this.#hits(this.#world(e.clientX, e.clientY));
     if (e.button === 2) {
-      if (this.over && !this.drag) this.menu?.open(e.clientX, e.clientY);
+      if (onPet && !this.drag) this.menu?.open(e.clientX, e.clientY);
       return;
     }
-    if (e.button !== 0 || !this.over) return;
+    if (e.button !== 0 || !onPet) return;
     this.press = { px: e.clientX, py: e.clientY };
   }
 
@@ -145,11 +158,41 @@ export class PointerDirector {
     else c.trigger('pet', { count, then: 'idle' }, true);
   }
 
+  /** The pet's box in window pixels, for the main process's own hit testing. */
+  #publishRect() {
+    const c = this.character;
+    const s = this.screen;
+    const { scale, floorY } = c.placement;
+    const half = c.mob.halfWidth * scale;
+    const rect = {
+      x1: s.toPixelX(c.loco.x - half),
+      x2: s.toPixelX(c.loco.x + half),
+      y1: s.toPixelY(c.lift + c.mob.height * scale, floorY),
+      y2: s.toPixelY(c.lift, floorY),
+    };
+    // Repeat even when nothing moved: the main process reads the silence of a wedged page as a
+    // reason to let every click through, so a still pet must keep saying it is still here.
+    const key = `${rect.x1 | 0},${rect.y1 | 0},${rect.x2 | 0},${rect.y2 | 0}`;
+    const now = performance.now();
+    if (key === this.rectKey && now - this.rectSentAt < RECT_HEARTBEAT_MS) return;
+    this.rectKey = key;
+    this.rectSentAt = now;
+    this.host?.setPetRect?.(rect);
+  }
+
   update(dt) {
     const c = this.character;
     const w = this.pointer ? this.#world(this.pointer.x, this.pointer.y) : null;
 
-    const over = !!this.drag || !!this.menu?.isOpen || !!this.bubble?.isOpen || (!!w && this.#hits(w));
+    this.#publishRect();
+    // While any of these is true the page needs every click, wherever it lands.
+    const capture = !!this.drag || !!this.menu?.isOpen || !!this.bubble?.isOpen;
+    if (capture !== this.capture) {
+      this.capture = capture;
+      this.host?.setPointerCapture?.(capture);
+    }
+
+    const over = capture || (!!w && this.#hits(w));
     if (over !== this.over) {
       this.over = over;
       this.host?.setPointerOver(over);
