@@ -1,0 +1,126 @@
+<!doctype html>
+<!--
+  The focus session's screen glow: a slow band of colour around the edge of the display, with
+  the time left floating above the taskbar. Shown in its own window that never takes a click,
+  so it sits over everything without getting in the way of any of it.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Focus</title>
+    <style>
+      :root {
+        /* Edge band: wide enough to read as a glow rather than a border. */
+        --band: 58px;
+        --radius: 42px;
+      }
+
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+
+      html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+        /* The window is click-through, but make doubly sure nothing here ever grabs a pointer. */
+        pointer-events: none;
+        user-select: none;
+      }
+
+      /* The whole effect fades in and out together, so starting and stopping feel deliberate. */
+      #stage {
+        position: fixed;
+        inset: 0;
+        opacity: 0;
+        transition: opacity 900ms ease;
+      }
+      body.on #stage { opacity: 1; }
+      body.ending #stage { opacity: 0; transition-duration: 1100ms; }
+
+      /*
+        The glow carries no blur filter, deliberately. Blurring a full screen every frame cost
+        two whole cores here, which is indefensible for something meant to sit on screen for
+        twenty-five minutes. The softness comes from gradients instead, and the only thing that
+        moves is a transform, which the compositor can do without repainting anything.
+      */
+
+      /* Outer layer: fades the whole effect out on the way down the screen. */
+      .fade {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        -webkit-mask-image: linear-gradient(
+          to bottom, #000 0%, #000 34%, rgba(0, 0, 0, 0.55) 74%, rgba(0, 0, 0, 0.16) 90%, transparent 100%
+        );
+        mask-image: linear-gradient(
+          to bottom, #000 0%, #000 34%, rgba(0, 0, 0, 0.55) 74%, rgba(0, 0, 0, 0.16) 90%, transparent 100%
+        );
+      }
+
+      /* Inner layer: keeps only the top, left and right edges, each falling softly inwards. */
+      .edges {
+        position: absolute;
+        inset: 0;
+        --reach: 230px;
+        -webkit-mask-image:
+          linear-gradient(to bottom, #000, transparent var(--reach)),
+          linear-gradient(to right, #000, transparent var(--reach)),
+          linear-gradient(to left, #000, transparent var(--reach));
+        mask-image:
+          linear-gradient(to bottom, #000, transparent var(--reach)),
+          linear-gradient(to right, #000, transparent var(--reach)),
+          linear-gradient(to left, #000, transparent var(--reach));
+        -webkit-mask-composite: source-over;
+        mask-composite: add;
+      }
+
+      /*
+        The colour itself: three screens wide, so sliding it sideways by a third loops seamlessly
+        and the hues drift past the edges of the screen.
+      */
+      .sweep {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: 300%;
+        background: linear-gradient(
+          90deg,
+          #ff3b8d, #c558ff, #7a68ff, #35c0ff, #4bdc9a, #ffc93f, #ff7a45,
+          #ff3b8d, #c558ff, #7a68ff, #35c0ff, #4bdc9a, #ffc93f, #ff7a45, #ff3b8d
+        );
+        opacity: 0.46;
+        animation: drift 22s linear infinite;
+        will-change: transform;
+      }
+
+      @keyframes drift {
+        from { transform: translate3d(0, 0, 0); }
+        to { transform: translate3d(-33.3333%, 0, 0); }
+      }
+      /* No opacity animation here: changing it forces the masked layer to be rebuilt each
+         frame, which is most of what this effect costs. */
+
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <div class="fade"><div class="edges"><div class="sweep"></div></div></div>
+
+    </div>
+
+    <script>
+      requestAnimationFrame(() => document.body.classList.add('on'));
+
+      // The main process asks for the fade before closing the window, so the glow never
+      // disappears in a single frame.
+      window.focusGlow = {
+        end() {
+          document.body.classList.remove('on');
+          document.body.classList.add('ending');
+        },
+      };
+    </script>
+  </body>
+</html>

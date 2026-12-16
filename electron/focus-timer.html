@@ -1,0 +1,122 @@
+<!doctype html>
+<!--
+  The focus session's timer: a small pane of frosted glass showing the time left, in its own
+  little window near the foot of the screen. Kept separate from the glow so that the glow's
+  window can stop at mid-screen, and so this stays sharp and cheap no matter what the glow does.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Focus timer</title>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+
+      html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+        pointer-events: none;
+        user-select: none;
+        display: grid;
+        place-items: center;
+      }
+
+      #pill {
+        display: flex;
+        align-items: center;
+        gap: 13px;
+        padding: 12px 24px 12px 15px;
+        border-radius: 999px;
+        background: linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(234, 241, 255, 0.72));
+        border: 1px solid rgba(255, 255, 255, 0.92);
+        box-shadow:
+          0 16px 40px rgba(28, 44, 110, 0.26),
+          0 2px 8px rgba(28, 44, 110, 0.14),
+          inset 0 1px 0 rgba(255, 255, 255, 0.95);
+        opacity: 0;
+        transform: translateY(12px);
+        transition: opacity 650ms ease 200ms, transform 650ms cubic-bezier(0.2, 0.9, 0.25, 1) 200ms;
+      }
+      body.on #pill { opacity: 1; transform: translateY(0); }
+      body.ending #pill { opacity: 0; transform: translateY(8px); transition-delay: 0ms; }
+
+      /* The ring doubles as the progress bar: it empties as the session runs down. */
+      .dial { width: 36px; height: 36px; flex: none; }
+      .dial svg { width: 100%; height: 100%; transform: rotate(-90deg); display: block; }
+      .dial circle { fill: none; stroke-width: 4; stroke-linecap: round; }
+      .track { stroke: rgba(80, 110, 200, 0.18); }
+      .progress { stroke: url(#dialStroke); transition: stroke-dashoffset 1s linear; }
+
+      .readout { display: flex; flex-direction: column; line-height: 1.15; }
+      .left {
+        font-size: 18px;
+        font-weight: 650;
+        letter-spacing: 0.2px;
+        color: #1d2b52;
+        font-variant-numeric: tabular-nums;
+      }
+      .label {
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.9px;
+        text-transform: uppercase;
+        color: rgba(45, 65, 120, 0.6);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="pill">
+      <div class="dial">
+        <svg viewBox="0 0 36 36">
+          <defs>
+            <linearGradient id="dialStroke" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#7a68ff" />
+              <stop offset="100%" stop-color="#35c0ff" />
+            </linearGradient>
+          </defs>
+          <circle class="track" cx="18" cy="18" r="15" />
+          <circle class="progress" id="progress" cx="18" cy="18" r="15" />
+        </svg>
+      </div>
+      <div class="readout">
+        <span class="left" id="left">25:00</span>
+        <span class="label" id="label">Focus</span>
+      </div>
+    </div>
+
+    <script>
+      const params = new URLSearchParams(location.search);
+      const endsAt = Number(params.get('end')) || Date.now();
+      const total = Math.max(1000, Number(params.get('total')) || 25 * 60_000);
+
+      const CIRCUMFERENCE = 2 * Math.PI * 15;
+      const progress = document.getElementById('progress');
+      const left = document.getElementById('left');
+      const label = document.getElementById('label');
+      progress.style.strokeDasharray = CIRCUMFERENCE;
+
+      const two = (n) => String(n).padStart(2, '0');
+
+      function tick() {
+        const remaining = Math.max(0, endsAt - Date.now());
+        const seconds = Math.ceil(remaining / 1000);
+        left.textContent = `${two(Math.floor(seconds / 60))}:${two(seconds % 60)}`;
+        progress.style.strokeDashoffset = CIRCUMFERENCE * (1 - remaining / total);
+        if (remaining === 0) label.textContent = 'Done';
+      }
+
+      tick();
+      setInterval(tick, 1000);
+      requestAnimationFrame(() => document.body.classList.add('on'));
+
+      window.focusGlow = {
+        end() {
+          document.body.classList.remove('on');
+          document.body.classList.add('ending');
+        },
+      };
+    </script>
+  </body>
+</html>

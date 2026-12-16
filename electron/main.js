@@ -46,6 +46,14 @@ let maxSystemIdleSeen = 0;
 let systemIdleUsable = true;
 let focusEndsAt = 0;
 let focusTimer = null;
+let focusGlow = null;
+let focusTimerWin = null;
+/** How far down the screen the glow's window reaches; the colour is gone before its foot. */
+const GLOW_HEIGHT_RATIO = 0.56;
+const TIMER_SIZE = { width: 220, height: 76 };
+let lastTooltipMinutes = 0;
+/** Long enough for the glow's fade-out to finish before its window goes. */
+const GLOW_FADE_MS = 1200;
 let setupWin = null;
 let providerLabel = 'Not set up';
 let localModels = [];
@@ -135,13 +143,102 @@ function focusDoneToday() {
   return settings.focusDay === today() ? settings.focusDone : 0;
 }
 
+/** Shared shape for the session's two overlays: seen, never touched, never focused. */
+function overlayWindow(bounds) {
+  const overlay = new BrowserWindow({
+    ...bounds,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    closable: false,
+    focusable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    thickFrame: false,
+    roundedCorners: false,
+    alwaysOnTop: true,
+    show: false,
+    webPreferences: { backgroundThrottling: false, contextIsolation: true, sandbox: true },
+  });
+  overlay.setIgnoreMouseEvents(true);
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  if (!IS_WIN) overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  return overlay;
+}
+
+/**
+ * The focus session's glow and timer, in two windows of their own.
+ *
+ * The glow covers only the top of the display, because that is the only part of it the colour
+ * reaches; a transparent window the size of the whole screen has to be composited over the
+ * desktop every frame whether or not anything is drawn in it, and that is not free. The timer
+ * is a small window of its own near the foot of the screen.
+ */
+function openFocusGlow(endsAt, totalMs) {
+  closeFocusGlow(true);
+  const { bounds, workArea } = screen.getPrimaryDisplay();
+  const query = { end: String(endsAt), total: String(totalMs) };
+
+  focusGlow = overlayWindow({
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: Math.round(bounds.height * GLOW_HEIGHT_RATIO),
+  });
+  focusGlow.loadFile(path.join(__dirname, 'focus-glow.html'), { query });
+
+  focusTimerWin = overlayWindow({
+    x: Math.round(bounds.x + (bounds.width - TIMER_SIZE.width) / 2),
+    y: Math.round(workArea.y + workArea.height - TIMER_SIZE.height - 24),
+    ...TIMER_SIZE,
+  });
+  focusTimerWin.loadFile(path.join(__dirname, 'focus-timer.html'), { query });
+
+  for (const overlay of [focusGlow, focusTimerWin]) {
+    overlay.once('ready-to-show', () => {
+      if (!overlay.isDestroyed()) overlay.showInactive();
+      // Put the pet back on top, so the bee is never lost behind its own glow.
+      win?.setAlwaysOnTop(true, IS_WIN ? 'screen-saver' : 'floating');
+    });
+  }
+}
+
+/** Fades the overlays out before taking their windows away, unless they must go this instant. */
+function closeFocusGlow(immediate = false) {
+  const overlays = [focusGlow, focusTimerWin].filter((o) => o && !o.isDestroyed());
+  focusGlow = null;
+  focusTimerWin = null;
+  for (const overlay of overlays) {
+    if (immediate) {
+      overlay.destroy();
+      continue;
+    }
+    overlay.webContents.executeJavaScript('window.focusGlow?.end()').catch(() => {});
+    setTimeout(() => !overlay.isDestroyed() && overlay.destroy(), GLOW_FADE_MS);
+  }
+}
+
 function startFocus(minutes) {
   showPet();
   focusEndsAt = Date.now() + minutes * 60_000;
+  openFocusGlow(focusEndsAt, minutes * 60_000);
   command('focus', { active: true });
   clearInterval(focusTimer);
   // Keeps the tray tooltip counting down and ends the block on time.
-  focusTimer = setInterval(() => (focusActive() ? updateTrayTooltip() : finishFocus(true)), 10_000);
+  // Checked often enough that the glow leaves when the clock says it should, not up to ten
+  // seconds later; the tooltip is only rewritten when the minute it shows actually changes.
+  focusTimer = setInterval(() => {
+    if (!focusActive()) return finishFocus(true);
+    const left = focusMinutesLeft();
+    if (left !== lastTooltipMinutes) {
+      lastTooltipMinutes = left;
+      updateTrayTooltip();
+    }
+  }, 1000);
   updateTrayTooltip();
   buildTray();
 }
@@ -152,6 +249,7 @@ function finishFocus(completed) {
   focusEndsAt = 0;
   clearInterval(focusTimer);
   focusTimer = null;
+  closeFocusGlow();
   command('focus', { active: false });
   if (completed) {
     applySettings({ focusDay: today(), focusDone: focusDoneToday() + 1 });
@@ -551,10 +649,12 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => {
   quitting = true;
+  closeFocusGlow(true);
   globalShortcut.unregisterAll();
   tray?.destroy();
   tray = null;
 });
 // Launching a second copy is how you ask for the pet back.
 app.on('second-instance', () => showPet());
+
 
