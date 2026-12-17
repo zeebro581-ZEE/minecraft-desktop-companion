@@ -3,7 +3,15 @@ import * as THREE from 'three';
 const SLEEPING = new Set(['sleep', 'sleepy']);
 const AIRBORNE = new Set(['carried', 'drop']);
 /** How much space around the pet counts as the cursor coming for it. */
-const SETTLE_GROW = 2.6;
+const SETTLE_PAD_PX = 110;
+/*
+  These two must match electron/main.js, which decides when the window stops being click-through:
+  GRAB_PAD_PX is its GRAB_MARGIN_PX, CLICK_PAD_PX its RELEASE_MARGIN_PX. If the window can be solid
+  somewhere the page does not count as the pet, a click there does nothing at all — it neither moves
+  the pet nor reaches whatever is behind the window.
+*/
+const GRAB_PAD_PX = 20;
+const CLICK_PAD_PX = 44;
 const DRAG_THRESHOLD_PX = 6;
 const PET_WINDOW = 3;
 const GAZE_DEPTH = 4;
@@ -63,14 +71,14 @@ export class PointerDirector {
     return { x: this.screen.toWorldX(px), h: this.screen.heightAboveFloor(py, this.character.placement.floorY) };
   }
 
-  /** `grow` widens the box; 1 is the pet itself, more is the space around it. */
-  #hits(w, grow = 1) {
+  /** `padPx` widens the box by that many screen pixels, in every direction. */
+  #hits(w, padPx = 0) {
     const c = this.character;
     const { scale } = c.placement;
     const { halfWidth, height } = c.mob;
-    const pad = ((grow - 1) * height * scale) / 2;
+    const pad = padPx / this.screen.pixelsPerUnit;
     return (
-      Math.abs(w.x - c.loco.x) < halfWidth * scale * grow &&
+      Math.abs(w.x - c.loco.x) < halfWidth * scale + pad &&
       w.h > c.lift - pad &&
       w.h < c.lift + height * scale + pad
     );
@@ -121,7 +129,7 @@ export class PointerDirector {
     }
     // Judge the press against the pointer's position right now. `over` is only refreshed once a
     // frame, so a click that arrives in the same breath as the pointer would be thrown away.
-    const onPet = this.over || this.#hits(this.#world(e.clientX, e.clientY));
+    const onPet = this.over || this.#hits(this.#world(e.clientX, e.clientY), CLICK_PAD_PX);
     if (e.button === 2) {
       if (onPet && !this.drag) this.menu?.open(e.clientX, e.clientY);
       return;
@@ -205,9 +213,9 @@ export class PointerDirector {
       the pet being unclickable. Once the cursor is close it settles and waits to be caught,
       which is both easier to hit and friendlier than being chased.
     */
-    c.settling = !this.drag && !!w && this.#hits(w, SETTLE_GROW);
+    c.settling = !this.drag && !!w && this.#hits(w, SETTLE_PAD_PX);
 
-    const over = capture || (!!w && this.#hits(w));
+    const over = capture || (!!w && this.#hits(w, GRAB_PAD_PX));
     if (over !== this.over) {
       this.over = over;
       this.host?.setPointerOver(over);
