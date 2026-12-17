@@ -24,6 +24,8 @@ export class Character {
 
     this.lookHint = null;
     this.attention = null;
+    /** Set by the pointer: the cursor is close, so hold position and let it be caught. */
+    this.settling = false;
     this.socialMode = false;
     // Set while a focus block runs: the pet keeps you company but stays calm.
     this.focusMode = false;
@@ -88,6 +90,10 @@ export class Character {
     this.brain.update(dt, this.fsm.name);
 
     const { scale, floorY } = this.placement;
+    if (this.settling) {
+      this.loco.stop();
+      this.restLift = this.lift;
+    }
     this.loco.maxSpeed = 0.9 * this.settings.walkSpeed;
     this.loco.update(dt, scale);
     if (state.freeLift !== true) {

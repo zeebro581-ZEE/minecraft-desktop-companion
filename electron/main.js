@@ -374,8 +374,8 @@ const CURSOR_POLL_MS = 8;
  * pet and keeps taking them a little after it leaves, so a click thrown the moment you arrive is
  * not lost. Kept narrow, because inside it a click meant for the window behind is swallowed.
  */
-const GRAB_MARGIN_PX = 20;
-const RELEASE_MARGIN_PX = 44;
+const GRAB_MARGIN_PX = 44;
+const RELEASE_MARGIN_PX = 76;
 /** If the page stops reporting for this long, assume it is wedged and let every click through. */
 const RECT_STALE_MS = 2000;
 
@@ -660,5 +660,6 @@ app.on('before-quit', () => {
 });
 // Launching a second copy is how you ask for the pet back.
 app.on('second-instance', () => showPet());
+
 
 

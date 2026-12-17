@@ -2,6 +2,8 @@ import * as THREE from 'three';
 
 const SLEEPING = new Set(['sleep', 'sleepy']);
 const AIRBORNE = new Set(['carried', 'drop']);
+/** How much space around the pet counts as the cursor coming for it. */
+const SETTLE_GROW = 2.6;
 const DRAG_THRESHOLD_PX = 6;
 const PET_WINDOW = 3;
 const GAZE_DEPTH = 4;
@@ -61,11 +63,17 @@ export class PointerDirector {
     return { x: this.screen.toWorldX(px), h: this.screen.heightAboveFloor(py, this.character.placement.floorY) };
   }
 
-  #hits(w) {
+  /** `grow` widens the box; 1 is the pet itself, more is the space around it. */
+  #hits(w, grow = 1) {
     const c = this.character;
     const { scale } = c.placement;
     const { halfWidth, height } = c.mob;
-    return Math.abs(w.x - c.loco.x) < halfWidth * scale && w.h > c.lift && w.h < c.lift + height * scale;
+    const pad = ((grow - 1) * height * scale) / 2;
+    return (
+      Math.abs(w.x - c.loco.x) < halfWidth * scale * grow &&
+      w.h > c.lift - pad &&
+      w.h < c.lift + height * scale + pad
+    );
   }
 
   #move(e) {
@@ -191,6 +199,13 @@ export class PointerDirector {
       this.capture = capture;
       this.host?.setPointerCapture?.(capture);
     }
+
+    /*
+      A wandering pet is a moving target: reach for it and it has already gone, which reads as
+      the pet being unclickable. Once the cursor is close it settles and waits to be caught,
+      which is both easier to hit and friendlier than being chased.
+    */
+    c.settling = !this.drag && !!w && this.#hits(w, SETTLE_GROW);
 
     const over = capture || (!!w && this.#hits(w));
     if (over !== this.over) {
